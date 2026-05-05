@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team Task Manager</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1000px; margin: 20px auto; padding: 0 12px; background: #f6f8fc; }
+    h2 { margin-bottom: 6px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card { background: #fff; border: 1px solid #e0e5ef; padding: 14px; margin-bottom: 12px; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+    .wide { grid-column: 1 / -1; }
+    input, select, button, textarea { padding: 8px; margin: 4px 0; width: 100%; box-sizing: border-box; border: 1px solid #d0d7e2; border-radius: 6px; }
+    button { cursor: pointer; border: none; background: #2463eb; color: #fff; font-weight: 600; }
+    button.secondary { background: #5b6472; }
+    button.small { width: auto; padding: 5px 8px; margin: 0; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .pill { display: inline-block; font-size: 12px; padding: 3px 8px; border-radius: 20px; color: #fff; }
+    .todo { background: #7d8898; }
+    .in-progress { background: #d68910; }
+    .done { background: #239b56; }
+    .muted { color: #555; font-size: 13px; }
+    .message { padding: 8px; border-radius: 6px; margin-bottom: 8px; display: none; }
+    .success { background: #e8f8f0; color: #1e7f48; border: 1px solid #b6e7ca; }
+    .error { background: #fdecec; color: #aa2f2f; border: 1px solid #f5b5b5; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 14px; }
+    th, td { border-bottom: 1px solid #edf0f5; padding: 8px; text-align: left; }
+    th { background: #fafbfd; }
+    #authOnly { display: none; }
+  </style>
+</head>
+<body>
+  <h2>Team Task Manager</h2>
+  <div class="muted">Live Project & Task Management tool.</div>
+  <div id="msg" class="message"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Signup</h3>
+      <input id="su_name" placeholder="Name" />
+      <input id="su_email" placeholder="Email" />
+      <input id="su_password" type="password" placeholder="Password (min 6 chars)" />
+      <select id="su_role">
+        <option value="MEMBER">MEMBER</option>
+        <option value="ADMIN">ADMIN</option>
+      </select>
+      <button onclick="signup()">Signup</button>
+    </div>
+
+    <div class="card">
+      <h3>Login</h3>
+      <input id="li_email" placeholder="Email" />
+      <input id="li_password" type="password" placeholder="Password" />
+      <button onclick="login()">Login</button>
+      <button class="secondary" onclick="logout()">Logout</button>
+      <div id="userInfo" class="muted" style="margin-top:8px;">Not logged in</div>
+    </div>
+  </div>
+
+  <div id="authOnly">
+    <div class="grid">
+      <div class="card">
+        <h3>Create Project (Admin only)</h3>
+        <input id="project_name" placeholder="Project name" />
+        <textarea id="project_description" placeholder="Description"></textarea>
+        <button onclick="createProject()">Create Project</button>
+      </div>
+
+      <div class="card">
+        <h3>Your Projects</h3>
+        <select id="project_select" onchange="onProjectChange()">
+          <option value="">Select project</option>
+        </select>
+        <div class="muted">Choose a project to load members and tasks.</div>
+        <button class="secondary" onclick="loadProjects()">Refresh Projects</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Add Member to Selected Project (Admin)</h3>
+        <input id="member_email" placeholder="Member email" />
+        <select id="member_role">
+          <option value="MEMBER">MEMBER</option>
+          <option value="ADMIN">ADMIN</option>
+        </select>
+        <button onclick="addMember()">Add Member</button>
+      </div>
+
+      <div class="card">
+        <h3>Create Task</h3>
+        <input id="task_title" placeholder="Task title" />
+        <textarea id="task_description" placeholder="Task description"></textarea>
+        <div class="row">
+          <select id="task_status">
+            <option value="TODO">TODO</option>
+            <option value="IN_PROGRESS">IN_PROGRESS</option>
+            <option value="DONE">DONE</option>
+          </select>
+          <input id="task_due_date" type="datetime-local" />
+        </div>
+        <select id="task_assigned_to">
+          <option value="">Unassigned</option>
+        </select>
+        <button onclick="createTask()">Create Task</button>
+      </div>
+    </div>
+
+    <div class="card wide">
+      <h3>Tasks in Selected Project</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Status</th>
+            <th>Assignee</th>
+            <th>Due</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="tasksBody">
+          <tr><td colspan="6" class="muted">No project selected.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card wide">
+      <h3>Dashboard</h3>
+      <button onclick="getSummary()">Get My Summary</button>
+      <pre id="summaryOut">No data yet.</pre>
+    </div>
+  </div>
+
+  <script>
+    let token = "";
+    let currentUser = null;
+    let selectedProjectId = "";
+    let projectMembers = [];
+
+    function showMessage(text, isError = false) {
+      const el = document.getElementById("msg");
+      el.textContent = text;
+      el.className = `message ${isError ? "error" : "success"}`;
+      el.style.display = "block";
+      setTimeout(() => {
+        el.style.display = "none";
+      }, 3000);
+    }
+
+    async function api(url, method = "GET", body = undefined) {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: body ? JSON.stringify(body) : undefined
+      });
+
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (e) {
+        data = {};
+      }
+
+      if (!res.ok) {
+        throw new Error(data.error || "Request failed");
+      }
+      return data;
+    }
+
+    function updateAuthUi() {
+      const authOnly = document.getElementById("authOnly");
+      const userInfo = document.getElementById("userInfo");
+      if (token && currentUser) {
+        authOnly.style.display = "block";
+        userInfo.textContent = `Logged in as ${currentUser.name} (${currentUser.role})`;
+      } else {
+        authOnly.style.display = "none";
+        userInfo.textContent = "Not logged in";
+      }
+    }
+
+    function resetProjectContext() {
+      selectedProjectId = "";
+      projectMembers = [];
+      document.getElementById("project_select").value = "";
+      document.getElementById("task_assigned_to").innerHTML = '<option value="">Unassigned</option>';
+      document.getElementById("tasksBody").innerHTML = '<tr><td colspan="6" class="muted">No project selected.</td></tr>';
+    }
+
+    async function signup() {
+      try {
+        await api("/api/auth/signup", "POST", {
+          name: document.getElementById("su_name").value.trim(),
+          email: document.getElementById("su_email").value.trim(),
+          password: document.getElementById("su_password").value,
+          role: document.getElementById("su_role").value
+        });
+        showMessage("Signup successful. Please login.");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function login() {
+      try {
+        const data = await api("/api/auth/login", "POST", {
+          email: document.getElementById("li_email").value.trim(),
+          password: document.getElementById("li_password").value
+        });
+        token = data.access_token;
+        currentUser = data.user;
+        updateAuthUi();
+        await loadProjects();
+        showMessage("Login successful.");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    function logout() {
+      token = "";
+      currentUser = null;
+      resetProjectContext();
+      updateAuthUi();
+      showMessage("Logged out.");
+    }
+
+    async function createProject() {
+      try {
+        await api("/api/projects", "POST", {
+          name: document.getElementById("project_name").value.trim(),
+          description: document.getElementById("project_description").value.trim()
+        });
+        await loadProjects();
+        showMessage("Project created.");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function loadProjects() {
+      try {
+        const projects = await api("/api/projects");
+        const select = document.getElementById("project_select");
+        select.innerHTML = '<option value="">Select project</option>';
+        projects.forEach((p) => {
+          const opt = document.createElement("option");
+          opt.value = String(p.id);
+          opt.textContent = `${p.name} (#${p.id})`;
+          select.appendChild(opt);
+        });
+        if (!projects.length) {
+          resetProjectContext();
+        }
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function onProjectChange() {
+      selectedProjectId = document.getElementById("project_select").value;
+      if (!selectedProjectId) {
+        resetProjectContext();
+        return;
+      }
+      await loadProjectMembers();
+      await loadTasks();
+    }
+
+    async function loadProjectMembers() {
+      try {
+        projectMembers = await api(`/api/projects/${selectedProjectId}/members`);
+        const assigneeSelect = document.getElementById("task_assigned_to");
+        assigneeSelect.innerHTML = '<option value="">Unassigned</option>';
+        projectMembers.forEach((m) => {
+          const opt = document.createElement("option");
+          opt.value = String(m.user_id);
+          opt.textContent = `${m.name} (${m.project_role})`;
+          assigneeSelect.appendChild(opt);
+        });
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function addMember() {
+      if (!selectedProjectId) {
+        showMessage("Select a project first.", true);
+        return;
+      }
+      try {
+        await api(`/api/projects/${selectedProjectId}/members`, "POST", {
+          email: document.getElementById("member_email").value.trim(),
+          project_role: document.getElementById("member_role").value
+        });
+        await loadProjectMembers();
+        showMessage("Member added.");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function createTask() {
+      if (!selectedProjectId) {
+        showMessage("Select a project first.", true);
+        return;
+      }
+      try {
+        await api(`/api/tasks/project/${selectedProjectId}`, "POST", {
+          title: document.getElementById("task_title").value.trim(),
+          description: document.getElementById("task_description").value.trim(),
+          status: document.getElementById("task_status").value,
+          due_date: document.getElementById("task_due_date").value || null,
+          assigned_to: document.getElementById("task_assigned_to").value || null
+        });
+        await loadTasks();
+        showMessage("Task created.");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    function statusPill(status) {
+      if (status === "IN_PROGRESS") return '<span class="pill in-progress">IN_PROGRESS</span>';
+      if (status === "DONE") return '<span class="pill done">DONE</span>';
+      return '<span class="pill todo">TODO</span>';
+    }
+
+    async function updateTaskStatus(taskId, nextStatus) {
+      try {
+        await api(`/api/tasks/${taskId}`, "PATCH", { status: nextStatus });
+        await loadTasks();
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function loadTasks() {
+      if (!selectedProjectId) return;
+      try {
+        const tasks = await api(`/api/tasks/project/${selectedProjectId}`);
+        const body = document.getElementById("tasksBody");
+        if (!tasks.length) {
+          body.innerHTML = '<tr><td colspan="6" class="muted">No tasks yet.</td></tr>';
+          return;
+        }
+        body.innerHTML = tasks.map((t) => {
+          const due = t.due_date ? new Date(t.due_date).toLocaleString() : "-";
+          const assignee = t.assigned_to_name || "-";
+          return `
+            <tr>
+              <td>${t.id}</td>
+              <td>${t.title}</td>
+              <td>${statusPill(t.status)}</td>
+              <td>${assignee}</td>
+              <td>${due}</td>
+              <td>
+                <button class="small secondary" onclick="updateTaskStatus(${t.id}, 'TODO')">TODO</button>
+                <button class="small secondary" onclick="updateTaskStatus(${t.id}, 'IN_PROGRESS')">IN_PROGRESS</button>
+                <button class="small secondary" onclick="updateTaskStatus(${t.id}, 'DONE')">DONE</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+
+    async function getSummary() {
+      try {
+        const data = await api("/api/dashboard/summary");
+        document.getElementById("summaryOut").textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        showMessage(err.message, true);
+      }
+    }
+  </script>
+</body>
+</html>
